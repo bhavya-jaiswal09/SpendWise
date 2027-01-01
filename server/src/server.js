@@ -1,28 +1,43 @@
-// Custom DNS is helpful for local development (e.g. ISP SRV resolution issues with MongoDB Atlas)
-// but should NOT override cloud host resolvers on platforms like Render where it can cause connection timeouts.
-if (!process.env.RENDER && process.env.NODE_ENV !== 'production') {
-  try {
-    const dns = require("dns");
-    dns.setServers(["8.8.8.8"]);
-  } catch (err) {
-    console.warn("Could not set custom DNS servers:", err.message);
-  }
-}
-
 require('dotenv').config();
 
-const app = require('./app');
+const validateConfig = require('./config/env');
 const connectDB = require('./config/db');
 
-const PORT = process.env.PORT || 5000;
+const configureDns = () => {
+  // Keep the local Atlas DNS workaround away from Render and production.
+  if (process.env.RENDER || process.env.NODE_ENV === 'production') return;
+
+  try {
+    require('node:dns').setServers(['8.8.8.8']);
+  } catch {
+    console.warn('Could not set custom DNS servers');
+  }
+};
 
 const startServer = async () => {
-  // Ensure the database is connected before accepting requests.
+  const { port, errors } = validateConfig(process.env);
+  if (errors.length) {
+    console.error('Invalid startup configuration:', errors.join('; '));
+    process.exitCode = 1;
+    return;
+  }
+
+  configureDns();
   await connectDB();
 
-  app.listen(PORT, () => {
-    console.log(`SpendWise API server running on port ${PORT}`);
+  const app = require('./app');
+  const RevokedToken = require('./models/RevokedToken');
+  await RevokedToken.init();
+  const server = app.listen(port, () => {
+    console.log('SpendWise API server is listening');
+  });
+  server.on('error', () => {
+    console.error('SpendWise API could not start listening');
+    process.exit(1);
   });
 };
 
-startServer();
+startServer().catch(() => {
+  console.error('SpendWise API startup failed');
+  process.exit(1);
+});

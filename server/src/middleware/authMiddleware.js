@@ -1,89 +1,32 @@
-const { verifyToken } = require('../utils/tokenUtils');
+const AppError = require('../utils/AppError');
+const asyncHandler = require('../utils/asyncHandler');
+const User = require('../models/User');
+const RevokedToken = require('../models/RevokedToken');
+const { verifyBearerToken } = require('../utils/tokenUtils');
 
-/**
- * Authentication Middleware
- * 
- * Verifies JWT from Authorization header (Bearer token).
- * Extracts user information and attaches to request.
- * If token is missing, invalid, or expired, rejects the request.
- * 
- * Usage: app.use(protect) or router.use(protect) before protected routes
- */
-const protect = (req, res, next) => {
-  try {
-    // Get token from Authorization header
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({
-        success: false,
-        message: 'No authentication token provided',
-      });
-    }
-
-    const token = authHeader.substring(7); // Remove 'Bearer ' prefix
-
-    // Verify token
-    const decoded = verifyToken(token);
-
-    // Attach user info to request for use in controllers/routes
-    req.user = {
-      id: decoded.id,
-      role: decoded.role,
-    };
-
-    next();
-  } catch (error) {
-    if (error.name === 'JsonWebTokenError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid token',
-      });
-    }
-
-    if (error.name === 'TokenExpiredError') {
-      return res.status(401).json({
-        success: false,
-        message: 'Token has expired',
-      });
-    }
-
-    res.status(401).json({
-      success: false,
-      message: 'Authentication failed',
-    });
+const protect = asyncHandler(async (req, res, next) => {
+  const { id, tokenHash } = verifyBearerToken(req.headers.authorization);
+  if (await RevokedToken.exists({ tokenHash })) {
+    throw new AppError('Token has been revoked', 401);
   }
+
+  const user = await User.findById(id).select('_id role').lean();
+  if (!user) {
+    throw new AppError('Authentication required', 401);
+  }
+
+  req.user = { id: user._id.toString(), role: user.role };
+  return next();
+});
+
+const authorize = (...allowedRoles) => (req, res, next) => {
+  if (!req.user) {
+    return next(new AppError('Authentication required', 401));
+  }
+  if (!allowedRoles.includes(req.user.role)) {
+    return next(new AppError('Insufficient permissions', 403));
+  }
+  return next();
 };
 
-/**
- * Role-Based Authorization Middleware
- * 
- * Checks if authenticated user has the required role.
- * Must be used AFTER protect middleware.
- * 
- * Usage: router.get('/admin', protect, authorize('admin'), controllerFn)
- */
-const authorize = (...allowedRoles) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Authentication required',
-      });
-    }
-
-    if (!allowedRoles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: 'Insufficient permissions',
-      });
-    }
-
-    next();
-  };
-};
-
-module.exports = {
-  protect,
-  authorize,
-};
+module.exports = { protect, authorize };

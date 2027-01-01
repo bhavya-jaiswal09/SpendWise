@@ -7,6 +7,8 @@ const {
 } = require('../controllers/authController');
 const { protect } = require('../middleware/authMiddleware');
 
+const { validateRegistration, validateLogin } = require('../validators/authValidator');
+
 const router = express.Router();
 
 /**
@@ -14,12 +16,12 @@ const router = express.Router();
  */
 
 // POST /api/auth/register - Register a new user
-router.post('/register', register);
+router.post('/register', validateRegistration, register);
 
 // POST /api/auth/login - Login user
-router.post('/login', login);
+router.post('/login', validateLogin, login);
 
-// POST /api/auth/logout - Logout user (frontend-driven)
+// Verify the bearer token in logout so repeated requests can reach the upsert.
 router.post('/logout', logout);
 
 /**

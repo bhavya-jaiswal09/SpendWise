@@ -1,3 +1,5 @@
+const AppError = require('../utils/AppError');
+const asyncHandler = require('../utils/asyncHandler');
 const mongoose = require('mongoose');
 const Budget = require('../models/Budget');
 const Expense = require('../models/Expense');
@@ -65,296 +67,155 @@ const formatBudgetResponse = async (budget) => {
 /**
  * Create a new budget
  */
-const createBudget = async (req, res, next) => {
-  try {
-    const { category, month, limit } = req.body;
+const createBudget = asyncHandler(async (req, res) => {
+  const { category, month, limit } = req.body;
 
-    // Validate required fields
-    if (!category || !month || limit === undefined) {
-      return res.status(400).json({
-        success: false,
-        message: 'Category, month, and limit are required',
-      });
-    }
+  // Check for existing budget with same category/month
+  const existing = await Budget.findOne({
+    user: req.user.id,
+    category,
+    month,
+  });
 
-    // Validate limit
-    if (typeof limit !== 'number' || limit <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Limit must be a positive number',
-      });
-    }
-
-    // Validate month format
-    if (!/^\d{4}-\d{2}$/.test(month)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Month must be in format YYYY-MM (e.g., 2026-08)',
-      });
-    }
-
-    // Check for existing budget with same category/month
-    const existing = await Budget.findOne({
-      user: req.user.id,
-      category,
-      month,
-    });
-
-    if (existing) {
-      return res.status(409).json({
-        success: false,
-        message: 'Budget for this category and month already exists',
-      });
-    }
-
-    // Create budget
-    const budget = await Budget.create({
-      user: req.user.id,
-      category,
-      month,
-      limit,
-    });
-
-    // Format response with calculations
-    const formattedBudget = await formatBudgetResponse(budget);
-
-    res.status(201).json({
-      success: true,
-      message: 'Budget created successfully',
-      data: {
-        budget: formattedBudget,
-      },
-    });
-  } catch (error) {
-    // Handle Mongoose validation errors
-    if (error.name === 'ValidationError') {
-      const messages = Object.values(error.errors).map((err) => err.message);
-      return res.status(400).json({
-        success: false,
-        message: messages.join(', '),
-      });
-    }
-
-    // Handle unique constraint violations
-    if (error.code === 11000) {
-      return res.status(409).json({
-        success: false,
-        message: 'Budget for this category and month already exists',
-      });
-    }
-
-    next(error);
+  if (existing) {
+    throw new AppError('Budget for this category and month already exists', 409);
   }
-};
+
+  // Create budget
+  const budget = await Budget.create({
+    user: req.user.id,
+    category,
+    month,
+    limit,
+  });
+
+  // Format response with calculations
+  const formattedBudget = await formatBudgetResponse(budget);
+
+  res.status(201).json({
+    success: true,
+    message: 'Budget created successfully',
+    data: {
+      budget: formattedBudget,
+    },
+  });
+});
 
 /**
  * Get all budgets for authenticated user
  */
-const getAllBudgets = async (req, res, next) => {
-  try {
-    const budgets = await Budget.find({ user: req.user.id }).sort({ month: -1 });
+const getAllBudgets = asyncHandler(async (req, res) => {
+  const budgets = await Budget.find({ user: req.user.id }).sort({ month: -1 });
 
-    // Format each budget with calculations
-    const formattedBudgets = await Promise.all(
-      budgets.map((budget) => formatBudgetResponse(budget))
-    );
+  // Format each budget with calculations
+  const formattedBudgets = await Promise.all(
+    budgets.map((budget) => formatBudgetResponse(budget))
+  );
 
-    res.status(200).json({
-      success: true,
-      data: {
-        budgets: formattedBudgets,
-        count: formattedBudgets.length,
-      },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
+  res.status(200).json({
+    success: true,
+    data: {
+      budgets: formattedBudgets,
+      count: formattedBudgets.length,
+    },
+  });
+});
 
 /**
  * Get single budget
  */
-const getBudget = async (req, res, next) => {
-  try {
-    const { id } = req.params;
+const getBudget = asyncHandler(async (req, res) => {
+  const { id } = req.params;
 
-    // Validate ID format
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid budget ID format',
-      });
-    }
+  const budget = await Budget.findById(id);
 
-    const budget = await Budget.findById(id);
-
-    // Check if budget exists
-    if (!budget) {
-      return res.status(404).json({
-        success: false,
-        message: 'Budget not found',
-      });
-    }
-
-    // Check ownership
-    if (budget.user.toString() !== req.user.id) {
-      return res.status(403).json({
-        success: false,
-        message: 'You are not authorized to access this budget',
-      });
-    }
-
-    // Format response with calculations
-    const formattedBudget = await formatBudgetResponse(budget);
-
-    res.status(200).json({
-      success: true,
-      data: {
-        budget: formattedBudget,
-      },
-    });
-  } catch (error) {
-    next(error);
+  // Check if budget exists
+  if (!budget) {
+    throw new AppError('Budget not found', 404);
   }
-};
+
+  // Check ownership
+  if (budget.user.toString() !== req.user.id) {
+    throw new AppError('You are not authorized to access this budget', 403);
+  }
+
+  // Format response with calculations
+  const formattedBudget = await formatBudgetResponse(budget);
+
+  res.status(200).json({
+    success: true,
+    data: {
+      budget: formattedBudget,
+    },
+  });
+});
 
 /**
  * Update budget
  */
-const updateBudget = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { category, month, limit } = req.body;
+const updateBudget = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { category, month, limit } = req.body;
 
-    // Validate ID format
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid budget ID format',
-      });
-    }
+  const budget = await Budget.findById(id);
 
-    const budget = await Budget.findById(id);
-
-    // Check if budget exists
-    if (!budget) {
-      return res.status(404).json({
-        success: false,
-        message: 'Budget not found',
-      });
-    }
-
-    // Check ownership
-    if (budget.user.toString() !== req.user.id) {
-      return res.status(403).json({
-        success: false,
-        message: 'You are not authorized to update this budget',
-      });
-    }
-
-    // Validate limit if provided
-    if (limit !== undefined) {
-      if (typeof limit !== 'number' || limit <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: 'Limit must be a positive number',
-        });
-      }
-    }
-
-    // Validate month format if provided
-    if (month !== undefined && !/^\d{4}-\d{2}$/.test(month)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Month must be in format YYYY-MM (e.g., 2026-08)',
-      });
-    }
-
-    // Update fields
-    if (category !== undefined) budget.category = category;
-    if (month !== undefined) budget.month = month;
-    if (limit !== undefined) budget.limit = limit;
-
-    await budget.save();
-
-    // Format response with calculations
-    const formattedBudget = await formatBudgetResponse(budget);
-
-    res.status(200).json({
-      success: true,
-      message: 'Budget updated successfully',
-      data: {
-        budget: formattedBudget,
-      },
-    });
-  } catch (error) {
-    // Handle Mongoose validation errors
-    if (error.name === 'ValidationError') {
-      const messages = Object.values(error.errors).map((err) => err.message);
-      return res.status(400).json({
-        success: false,
-        message: messages.join(', '),
-      });
-    }
-
-    // Handle unique constraint violations
-    if (error.code === 11000) {
-      return res.status(409).json({
-        success: false,
-        message: 'Budget for this category and month already exists',
-      });
-    }
-
-    next(error);
+  // Check if budget exists
+  if (!budget) {
+    throw new AppError('Budget not found', 404);
   }
-};
+
+  // Check ownership
+  if (budget.user.toString() !== req.user.id) {
+    throw new AppError('You are not authorized to update this budget', 403);
+  }
+
+  // Update fields
+  if (category !== undefined) budget.category = category;
+  if (month !== undefined) budget.month = month;
+  if (limit !== undefined) budget.limit = limit;
+
+  await budget.save();
+
+  // Format response with calculations
+  const formattedBudget = await formatBudgetResponse(budget);
+
+  res.status(200).json({
+    success: true,
+    message: 'Budget updated successfully',
+    data: {
+      budget: formattedBudget,
+    },
+  });
+});
 
 /**
  * Delete budget
  */
-const deleteBudget = async (req, res, next) => {
-  try {
-    const { id } = req.params;
+const deleteBudget = asyncHandler(async (req, res) => {
+  const { id } = req.params;
 
-    // Validate ID format
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid budget ID format',
-      });
-    }
+  const budget = await Budget.findById(id);
 
-    const budget = await Budget.findById(id);
-
-    // Check if budget exists
-    if (!budget) {
-      return res.status(404).json({
-        success: false,
-        message: 'Budget not found',
-      });
-    }
-
-    // Check ownership
-    if (budget.user.toString() !== req.user.id) {
-      return res.status(403).json({
-        success: false,
-        message: 'You are not authorized to delete this budget',
-      });
-    }
-
-    await Budget.findByIdAndDelete(id);
-
-    res.status(200).json({
-      success: true,
-      message: 'Budget deleted successfully',
-      data: {
-        id,
-      },
-    });
-  } catch (error) {
-    next(error);
+  // Check if budget exists
+  if (!budget) {
+    throw new AppError('Budget not found', 404);
   }
-};
+
+  // Check ownership
+  if (budget.user.toString() !== req.user.id) {
+    throw new AppError('You are not authorized to delete this budget', 403);
+  }
+
+  await Budget.findByIdAndDelete(id);
+
+  res.status(200).json({
+    success: true,
+    message: 'Budget deleted successfully',
+    data: {
+      id,
+    },
+  });
+});
 
 module.exports = {
   createBudget,

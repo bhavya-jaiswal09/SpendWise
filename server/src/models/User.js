@@ -1,5 +1,9 @@
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const validator = require('validator');
+const { getNewPasswordError } = require('../utils/passwordPolicy');
+
+const pendingPasswordHashes = new WeakMap();
 
 /**
  * User Schema
@@ -22,15 +26,19 @@ const userSchema = new mongoose.Schema(
       required: [true, 'Email is required'],
       unique: true,
       lowercase: true,
-      match: [
-        /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
-        'Please provide a valid email address',
-      ],
+      validate: [validator.isEmail, 'Please provide a valid email address'],
     },
     password: {
       type: String,
       required: [true, 'Password is required'],
-      minlength: [6, 'Password must be at least 6 characters'],
+      validate: {
+        validator(password) {
+          return !this.isModified('password') ||
+            pendingPasswordHashes.get(this) === password ||
+            !getNewPasswordError(password);
+        },
+        message: 'Password does not meet the new password requirements',
+      },
       select: false, // Don't include password by default in queries
     },
     role: {
@@ -48,18 +56,18 @@ const userSchema = new mongoose.Schema(
  * Pre-save middleware: Hash password before saving to database.
  * Only runs if password field is modified (new user or password change).
  */
-userSchema.pre('save', async function (next) {
-  if (!this.isModified('password')) {
-    return next();
+userSchema.pre('save', async function () {
+  // A failed write can leave this document holding the hash from its first attempt.
+  if (!this.isModified('password') || pendingPasswordHashes.get(this) === this.password) {
+    return;
   }
 
-  try {
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    next(error);
-  }
+  this.password = await bcrypt.hash(this.password, 10);
+  pendingPasswordHashes.set(this, this.password);
+});
+
+userSchema.post('save', function (doc) {
+  pendingPasswordHashes.delete(doc);
 });
 
 /**

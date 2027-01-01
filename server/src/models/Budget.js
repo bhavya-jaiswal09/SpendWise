@@ -38,7 +38,7 @@ const budgetSchema = new mongoose.Schema(
     month: {
       type: String,
       required: [true, 'Month is required'],
-      match: [/^\d{4}-\d{2}$/, 'Month must be in format YYYY-MM (e.g., 2026-08)'],
+      match: [/^\d{4}-(?:0[1-9]|1[0-2])$/, 'Month must be YYYY-MM with a month from 01 to 12'],
       index: true,
     },
     limit: {
