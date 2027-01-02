@@ -1,55 +1,39 @@
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
 const saveOwnedResource = require('../utils/saveOwnedResource');
+const { calculateBudgetFigures } = require('../utils/moneyUtils');
+const { getUtcMonthBounds } = require('../utils/dateUtils');
 const mongoose = require('mongoose');
 const Budget = require('../models/Budget');
 const Expense = require('../models/Expense');
 
 /**
- * Helper function to get amount spent for a budget
- * Uses Mongoose aggregation to sum expenses by category and month
+ * Load the individual amounts to avoid a floating-point sum in MongoDB.
  */
-const getAmountSpent = async (userId, category, month) => {
-  // Parse month to get date range
-  const [year, monthStr] = month.split('-');
-  const startDate = new Date(`${year}-${monthStr}-01`);
-  
-  // Calculate end date (last day of month)
-  const endDate = new Date(startDate);
-  endDate.setMonth(endDate.getMonth() + 1);
-  endDate.setDate(0);
-  endDate.setHours(23, 59, 59, 999);
+const getExpenseAmounts = (userId, category, month) => {
+  const { start, nextStart } = getUtcMonthBounds(month);
 
-  const result = await Expense.aggregate([
+  return Expense.aggregate([
     {
       $match: {
         user: new mongoose.Types.ObjectId(userId),
         category: category,
         date: {
-          $gte: startDate,
-          $lte: endDate,
+          $gte: start,
+          $lt: nextStart,
         },
       },
     },
-    {
-      $group: {
-        _id: null,
-        total: { $sum: '$amount' },
-      },
-    },
-  ]);
-
-  return result.length > 0 ? result[0].total : 0;
+    { $project: { _id: 0, amount: 1 } },
+  ]).cursor();
 };
 
 /**
  * Helper to format budget response with calculations
  */
 const formatBudgetResponse = async (budget) => {
-  const amountSpent = await getAmountSpent(budget.user.toString(), budget.category, budget.month);
-  const remaining = budget.limit - amountSpent;
-  const warningThreshold = budget.limit * 0.8;
-  const warning = amountSpent >= warningThreshold;
+  const expenses = getExpenseAmounts(budget.user.toString(), budget.category, budget.month);
+  const { amountSpent, remaining, warning } = await calculateBudgetFigures(budget.limit, expenses);
 
   return {
     _id: budget._id,
@@ -57,8 +41,8 @@ const formatBudgetResponse = async (budget) => {
     category: budget.category,
     month: budget.month,
     limit: budget.limit,
-    amountSpent: Number(amountSpent.toFixed(2)),
-    remaining: Number(remaining.toFixed(2)),
+    amountSpent,
+    remaining,
     warning,
     createdAt: budget.createdAt,
     updatedAt: budget.updatedAt,

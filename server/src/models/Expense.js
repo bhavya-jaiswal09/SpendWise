@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { positiveMoneyError } = require('../utils/moneyUtils');
 
 /**
  * Expense Schema
@@ -26,8 +27,11 @@ const expenseSchema = new mongoose.Schema(
       type: Number,
       required: [true, 'Amount is required'],
       validate: {
-        validator: (v) => v > 0,
-        message: 'Amount must be greater than 0',
+        validator(value) {
+          if (this instanceof mongoose.Document && !this.isModified('amount')) return value > 0;
+          return !positiveMoneyError(value);
+        },
+        message: 'Amount must be positive and supported at two-decimal precision',
       },
     },
     category: {

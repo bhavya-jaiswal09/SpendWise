@@ -1,13 +1,13 @@
 const Budget = require('../models/Budget');
-const { validateBody, positiveNumber, oneOf } = require('./commonValidator');
+const { isBudgetMonth, monthErrorMessage } = require('../utils/dateUtils');
+const { validateBody, positiveMoney, oneOf } = require('./commonValidator');
 
-const [monthPattern, monthMessage] = Budget.schema.path('month').options.match;
 const rules = {
   category: oneOf(Budget.schema.path('category').enumValues),
-  month: (value) => typeof value === 'string' && monthPattern.test(value)
+  month: (value) => isBudgetMonth(value)
     ? { value }
-    : { message: monthMessage },
-  limit: positiveNumber,
+    : { message: monthErrorMessage },
+  limit: positiveMoney,
 };
 
 const validateBudgetCreate = validateBody(rules, { required: ['category', 'month', 'limit'] });

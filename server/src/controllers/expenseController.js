@@ -15,7 +15,7 @@ const createExpense = asyncHandler(async (req, res) => {
     title,
     amount,
     category,
-    date: date ? new Date(date) : new Date(),
+    date,
     paymentMethod: paymentMethod || 'Cash',
     notes: notes || undefined,
   });
@@ -90,7 +90,7 @@ const updateExpense = asyncHandler(async (req, res) => {
   if (title !== undefined) expense.title = title;
   if (amount !== undefined) expense.amount = amount;
   if (category !== undefined) expense.category = category;
-  if (date !== undefined) expense.date = new Date(date);
+  if (date !== undefined) expense.date = date;
   if (paymentMethod !== undefined) expense.paymentMethod = paymentMethod;
   if (notes !== undefined) expense.notes = notes;
 

@@ -1,4 +1,6 @@
 const mongoose = require('mongoose');
+const { positiveMoneyError } = require('../utils/moneyUtils');
+const { isBudgetMonth, monthErrorMessage } = require('../utils/dateUtils');
 
 /**
  * Budget Schema
@@ -38,15 +40,18 @@ const budgetSchema = new mongoose.Schema(
     month: {
       type: String,
       required: [true, 'Month is required'],
-      match: [/^\d{4}-(?:0[1-9]|1[0-2])$/, 'Month must be YYYY-MM with a month from 01 to 12'],
+      validate: [isBudgetMonth, monthErrorMessage],
       index: true,
     },
     limit: {
       type: Number,
       required: [true, 'Budget limit is required'],
       validate: {
-        validator: (v) => v > 0,
-        message: 'Budget limit must be greater than 0',
+        validator(value) {
+          if (this instanceof mongoose.Document && !this.isModified('limit')) return value > 0;
+          return !positiveMoneyError(value);
+        },
+        message: 'Budget limit must be positive and supported at two-decimal precision',
       },
     },
   },

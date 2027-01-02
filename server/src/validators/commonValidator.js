@@ -1,5 +1,6 @@
 const validator = require('validator');
 const AppError = require('../utils/AppError');
+const { positiveMoneyError } = require('../utils/moneyUtils');
 
 const validationError = (errors) => new AppError('Validation failed', 400, errors);
 
@@ -46,10 +47,9 @@ const trimmedText = (min, max) => (input) => {
   return { value };
 };
 
-const positiveNumber = (value) => {
-  if (!Number.isFinite(value)) return { message: 'Must be a finite number' };
-  if (value <= 0) return { message: 'Must be greater than zero' };
-  return { value };
+const positiveMoney = (value) => {
+  const message = positiveMoneyError(value);
+  return message ? { message } : { value };
 };
 
 const oneOf = (choices) => (value) =>
@@ -57,4 +57,4 @@ const oneOf = (choices) => (value) =>
     ? { value }
     : { message: 'Must be a supported value' };
 
-module.exports = { validateBody, validateId, trimmedText, positiveNumber, oneOf };
+module.exports = { validateBody, validateId, trimmedText, positiveMoney, oneOf };
