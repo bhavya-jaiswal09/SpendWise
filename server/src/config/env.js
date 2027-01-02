@@ -1,9 +1,11 @@
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { JWT_ALGORITHM, getTokenExpiry } = require('../utils/tokenUtils');
+const readRateLimitConfig = require('./rateLimit');
+const readHttpSecurityConfig = require('./httpSecurity');
 
 const validateConfig = (env) => {
-  const errors = [];
+  const errors = [...readRateLimitConfig(env).errors, ...readHttpSecurityConfig(env).errors];
   if (!env.MONGODB_URI?.trim()) {
     errors.push('MONGODB_URI is required');
   } else {

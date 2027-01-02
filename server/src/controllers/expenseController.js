@@ -1,5 +1,6 @@
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
+const saveOwnedResource = require('../utils/saveOwnedResource');
 const Expense = require('../models/Expense');
 
 /**
@@ -53,16 +54,11 @@ const getAllExpenses = asyncHandler(async (req, res) => {
 const getExpense = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  const expense = await Expense.findById(id);
+  const expense = await Expense.findOne({ _id: id, user: req.user.id });
 
   // Check if expense exists
   if (!expense) {
     throw new AppError('Expense not found', 404);
-  }
-
-  // Check ownership: ensure expense belongs to authenticated user
-  if (expense.user.toString() !== req.user.id) {
-    throw new AppError('You are not authorized to access this expense', 403);
   }
 
   res.status(200).json({
@@ -83,16 +79,11 @@ const updateExpense = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { title, amount, category, date, paymentMethod, notes } = req.body;
 
-  const expense = await Expense.findById(id);
+  const expense = await Expense.findOne({ _id: id, user: req.user.id });
 
   // Check if expense exists
   if (!expense) {
     throw new AppError('Expense not found', 404);
-  }
-
-  // Check ownership
-  if (expense.user.toString() !== req.user.id) {
-    throw new AppError('You are not authorized to update this expense', 403);
   }
 
   // Update allowed fields (never allow changing user ownership)
@@ -103,7 +94,7 @@ const updateExpense = asyncHandler(async (req, res) => {
   if (paymentMethod !== undefined) expense.paymentMethod = paymentMethod;
   if (notes !== undefined) expense.notes = notes;
 
-  await expense.save();
+  await saveOwnedResource(expense, 'Expense not found');
 
   res.status(200).json({
     success: true,
@@ -122,19 +113,12 @@ const updateExpense = asyncHandler(async (req, res) => {
 const deleteExpense = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  const expense = await Expense.findById(id);
+  const expense = await Expense.findOneAndDelete({ _id: id, user: req.user.id });
 
   // Check if expense exists
   if (!expense) {
     throw new AppError('Expense not found', 404);
   }
-
-  // Check ownership
-  if (expense.user.toString() !== req.user.id) {
-    throw new AppError('You are not authorized to delete this expense', 403);
-  }
-
-  await Expense.findByIdAndDelete(id);
 
   res.status(200).json({
     success: true,

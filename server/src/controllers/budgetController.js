@@ -1,5 +1,6 @@
 const AppError = require('../utils/AppError');
 const asyncHandler = require('../utils/asyncHandler');
+const saveOwnedResource = require('../utils/saveOwnedResource');
 const mongoose = require('mongoose');
 const Budget = require('../models/Budget');
 const Expense = require('../models/Expense');
@@ -127,16 +128,11 @@ const getAllBudgets = asyncHandler(async (req, res) => {
 const getBudget = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  const budget = await Budget.findById(id);
+  const budget = await Budget.findOne({ _id: id, user: req.user.id });
 
   // Check if budget exists
   if (!budget) {
     throw new AppError('Budget not found', 404);
-  }
-
-  // Check ownership
-  if (budget.user.toString() !== req.user.id) {
-    throw new AppError('You are not authorized to access this budget', 403);
   }
 
   // Format response with calculations
@@ -157,16 +153,11 @@ const updateBudget = asyncHandler(async (req, res) => {
   const { id } = req.params;
   const { category, month, limit } = req.body;
 
-  const budget = await Budget.findById(id);
+  const budget = await Budget.findOne({ _id: id, user: req.user.id });
 
   // Check if budget exists
   if (!budget) {
     throw new AppError('Budget not found', 404);
-  }
-
-  // Check ownership
-  if (budget.user.toString() !== req.user.id) {
-    throw new AppError('You are not authorized to update this budget', 403);
   }
 
   // Update fields
@@ -174,7 +165,7 @@ const updateBudget = asyncHandler(async (req, res) => {
   if (month !== undefined) budget.month = month;
   if (limit !== undefined) budget.limit = limit;
 
-  await budget.save();
+  await saveOwnedResource(budget, 'Budget not found');
 
   // Format response with calculations
   const formattedBudget = await formatBudgetResponse(budget);
@@ -194,19 +185,12 @@ const updateBudget = asyncHandler(async (req, res) => {
 const deleteBudget = asyncHandler(async (req, res) => {
   const { id } = req.params;
 
-  const budget = await Budget.findById(id);
+  const budget = await Budget.findOneAndDelete({ _id: id, user: req.user.id });
 
   // Check if budget exists
   if (!budget) {
     throw new AppError('Budget not found', 404);
   }
-
-  // Check ownership
-  if (budget.user.toString() !== req.user.id) {
-    throw new AppError('You are not authorized to delete this budget', 403);
-  }
-
-  await Budget.findByIdAndDelete(id);
 
   res.status(200).json({
     success: true,
